@@ -1,0 +1,8 @@
+# Serving (the API image installs only these)
+torch>=2.4
+numpy>=2.0
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+tldextract>=5.1
+requests>=2.31

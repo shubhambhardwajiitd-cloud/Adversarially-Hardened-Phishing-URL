@@ -73,6 +73,17 @@ def load_tranco_domains(
     return domains
 
 
+def load_tranco_ranked(path: Path = config.DATA_RAW / "tranco_1m.csv") -> list[str]:
+    """Tranco domains in rank order (rank 1 first)."""
+    out: list[str] = []
+    with open(path, "r", encoding="utf-8") as fh:
+        for line in fh:
+            parts = line.strip().split(",")
+            if len(parts) >= 2:
+                out.append(parts[1].strip().lower())
+    return out
+
+
 def load_tranco_urls(
     path: Path = config.DATA_RAW / "tranco_1m.csv",
     sample: int = config.LEGIT_SAMPLE_SIZE,

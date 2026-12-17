@@ -1,194 +1,233 @@
-# src/api/main.py
 """
-FastAPI inference server for Adversarially Hardened Phishing Detector.
-Endpoints:
-  POST /score        — score a single URL
-  POST /score/batch  — score multiple URLs
-  GET  /model/status — current model info
-  GET  /model/history — training history for dashboard
+FastAPI inference service.
+
+    uvicorn src.api.main:app --host 0.0.0.0 --port 8000
+
+Endpoints
+---------
+GET  /health                liveness (process is up)
+GET  /ready                 readiness (models loaded)
+POST /v1/score              score one URL
+POST /v1/score/batch        score up to MAX_BATCH_SIZE URLs
+GET  /v1/model              model metadata, threshold and test metrics
+GET  /v1/monitor/drift      live drift report (PSI vs training reference)
+
+Environment
+-----------
+PHISH_API_KEY        if set, every /v1 call needs header ``X-API-Key``
+PHISH_ARTIFACTS_DIR  model bundle directory (default ./artifacts)
+PHISH_CORS_ORIGINS   comma-separated allowed origins (default: none)
+PHISH_RATE_LIMIT     requests per minute per client (default 600, 0 = off)
 """
 
-import json
+from __future__ import annotations
+
+import logging
+import os
+import secrets
 import sys
+import threading
 import time
+import uuid
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 
-import joblib
-import numpy as np
-import torch
-import torch.nn as nn
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, HTTPException, Request, Security
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
+from pydantic import BaseModel, Field, field_validator
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-import config
-from src.data.feature_extractor import URLFeatureExtractor
-from src.data.fetch_tranco import load_tranco_domains
+import config  # noqa: E402
+from src.inference.predictor import PhishingDetector  # noqa: E402
+from src.monitoring.drift import DriftMonitor  # noqa: E402
 
-# ── Model definitions (must match notebook exactly) ────────────────────────────
-LEAKAGE_INDICES = [12, 18]
-NUM_FEATURES_TRAIN = config.NUM_FEATURES - len(LEAKAGE_INDICES)
+logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
+                    format="%(asctime)s %(levelname)s [%(name)s] %(message)s")
+log = logging.getLogger("api")
 
-class Stage1Defender(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(NUM_FEATURES_TRAIN, config.STAGE1_HIDDEN_1),
-            nn.ReLU(),
-            nn.BatchNorm1d(config.STAGE1_HIDDEN_1),
-            nn.Dropout(config.STAGE1_DROPOUT),
-            nn.Linear(config.STAGE1_HIDDEN_1, config.STAGE1_HIDDEN_2),
-            nn.ReLU(),
-            nn.BatchNorm1d(config.STAGE1_HIDDEN_2),
-            nn.Dropout(config.STAGE1_DROPOUT),
-            nn.Linear(config.STAGE1_HIDDEN_2, config.STAGE1_HIDDEN_3),
-            nn.ReLU(),
-            nn.Linear(config.STAGE1_HIDDEN_3, 1)
-        )
-    def forward(self, x):
-        return self.net(x)
+ARTIFACTS_DIR = Path(os.getenv("PHISH_ARTIFACTS_DIR", str(config.ARTIFACTS_DIR)))
+RATE_LIMIT = int(os.getenv("PHISH_RATE_LIMIT", "600"))
+CORS_ORIGINS = [o.strip() for o in os.getenv("PHISH_CORS_ORIGINS", "").split(",") if o.strip()]
 
-class Stage2Defender(nn.Module):
-    def __init__(self):
-        super().__init__()
-        self.net = nn.Sequential(
-            nn.Linear(config.NUM_FEATURES, config.STAGE2_HIDDEN_1),
-            nn.ReLU(),
-            nn.BatchNorm1d(config.STAGE2_HIDDEN_1),
-            nn.Dropout(config.STAGE2_DROPOUT),
-            nn.Linear(config.STAGE2_HIDDEN_1, config.STAGE2_HIDDEN_2),
-            nn.ReLU(),
-            nn.BatchNorm1d(config.STAGE2_HIDDEN_2),
-            nn.Dropout(config.STAGE2_DROPOUT),
-            nn.Linear(config.STAGE2_HIDDEN_2, 3)
-        )
-    def forward(self, x):
-        return self.net(x)
 
-# ── App setup ──────────────────────────────────────────────────────────────────
-app = FastAPI(title="Adversarial Phishing Detector")
+class State:
+    detector: PhishingDetector | None = None
+    monitor: DriftMonitor | None = None
+    load_error: str | None = None
+    started: float = time.time()
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+
+state = State()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    try:
+        state.detector = PhishingDetector(ARTIFACTS_DIR)
+        state.monitor = DriftMonitor(state.detector.reference)
+        log.info("models loaded from %s on %s (threshold %.2f)",
+                 ARTIFACTS_DIR, state.detector.device, state.detector.threshold)
+    except Exception as exc:  # stay up so /health and /ready can report it
+        state.load_error = f"{type(exc).__name__}: {exc}"
+        log.exception("model load failed")
+    yield
+
+
+app = FastAPI(
+    title="Adversarially Hardened Phishing URL Detector",
+    version="2.0.0",
+    description="Two-stage URL classifier (benign/malicious → phishing/defacement/malware) "
+                "hardened against URL-editing evasion attacks.",
+    lifespan=lifespan,
 )
+if CORS_ORIGINS:
+    app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST"],
+                       allow_headers=["Content-Type", "X-API-Key"])
 
-# ── Load everything at startup ─────────────────────────────────────────────────
-device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-print("Loading models...")
-model1 = Stage1Defender().to(device)
-model1.load_state_dict(torch.load("models/stage1_defender_final.pt", map_location=device))
-model1.eval()
+# ── middleware: request id + timing + access log ──────────────────────────────
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    rid = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    t0 = time.perf_counter()
+    response = await call_next(request)
+    ms = (time.perf_counter() - t0) * 1000
+    response.headers["X-Request-ID"] = rid
+    response.headers["X-Process-Time-Ms"] = f"{ms:.1f}"
+    log.info("%s %s %s %d %.1fms", rid, request.method, request.url.path, response.status_code, ms)
+    return response
 
-model2 = Stage2Defender().to(device)
-model2.load_state_dict(torch.load("models/stage2_defender_final.pt", map_location=device))
-model2.eval()
 
-print("Loading scalers...")
-scaler1 = joblib.load("data/processed/scaler_stage1.pkl")
-scaler2 = joblib.load("data/processed/scaler_stage2.pkl")
+# ── auth + rate limit ─────────────────────────────────────────────────────────
+_api_key_header = APIKeyHeader(name="X-API-Key", auto_error=False)
+_hits: dict[str, deque] = defaultdict(deque)
+_hits_lock = threading.Lock()
 
-print("Loading Tranco domains...")
-tranco_domains = load_tranco_domains()
 
-print("Loading feature extractor...")
-extractor = URLFeatureExtractor(
-    tranco_domains=tranco_domains,
-    use_whois=False   # enable at inference if WHOIS available
-)
+def guard(request: Request, api_key: str | None = Security(_api_key_header)) -> None:
+    expected = os.getenv("PHISH_API_KEY") or config.API_KEY
+    if expected and not (api_key and secrets.compare_digest(api_key, expected)):
+        raise HTTPException(status_code=401, detail="invalid or missing X-API-Key")
+    if RATE_LIMIT > 0:
+        client = api_key or (request.client.host if request.client else "unknown")
+        now = time.monotonic()
+        with _hits_lock:
+            q = _hits[client]
+            while q and now - q[0] > 60:
+                q.popleft()
+            if len(q) >= RATE_LIMIT:
+                raise HTTPException(status_code=429, detail="rate limit exceeded", headers={"Retry-After": "60"})
+            q.append(now)
 
-print("Loading training history...")
-with open("data/processed/training_history.json") as f:
-    training_history = json.load(f)
 
-print(f"API ready on {device}")
+def detector() -> PhishingDetector:
+    if state.detector is None:
+        raise HTTPException(status_code=503, detail=f"model not loaded: {state.load_error or 'starting'}")
+    return state.detector
 
-# ── Inference logic ────────────────────────────────────────────────────────────
-SUBCLASS_NAMES = {0: "phishing", 1: "defacement", 2: "malware"}
 
-def score_single_url(url: str) -> dict:
-    # extract features
-    features = extractor.extract(url)  # shape (26,)
+# ── schemas ───────────────────────────────────────────────────────────────────
+def _check_url(u: str) -> str:
+    u = u.strip()
+    if not u:
+        raise ValueError("url is empty")
+    if any(c in u for c in "\r\n\t\x00"):
+        raise ValueError("url contains control characters")
+    return u
 
-    # Stage 1 — binary
-    features_s1 = np.delete(features, LEAKAGE_INDICES)
-    features_s1_scaled = scaler1.transform(features_s1.reshape(1, -1))
-    x1 = torch.FloatTensor(features_s1_scaled).to(device)
 
-    with torch.no_grad():
-        model1.eval()
-        prob_malicious = torch.sigmoid(model1(x1)).item()
-
-    if prob_malicious < config.STAGE1_THRESHOLD:
-        return {
-            "url": url,
-            "verdict": "BENIGN",
-            "malicious_probability": round(prob_malicious, 4),
-            "subclass": None,
-            "subclass_confidence": None,
-        }
-
-    # Stage 2 — subclass
-    features_s2_scaled = scaler2.transform(features.reshape(1, -1))
-    x2 = torch.FloatTensor(features_s2_scaled).to(device)
-
-    with torch.no_grad():
-        model2.eval()
-        logits = model2(x2)
-        probs2 = torch.softmax(logits, dim=1).cpu().numpy()[0]
-
-    top_class = int(np.argmax(probs2))
-    top_conf  = float(probs2[top_class])
-
-    if top_conf >= config.STAGE2_THRESHOLD:
-        subclass = SUBCLASS_NAMES[top_class]
-    else:
-        subclass = "unknown"
-
-    return {
-        "url": url,
-        "verdict": "MALICIOUS",
-        "malicious_probability": round(prob_malicious, 4),
-        "subclass": subclass,
-        "subclass_confidence": round(top_conf, 4),
-    }
-
-# ── Request/Response schemas ───────────────────────────────────────────────────
 class URLRequest(BaseModel):
-    url: str
+    url: str = Field(..., min_length=1, max_length=config.MAX_URL_LENGTH, examples=["http://secure-paypa1.com.verify-login.tk/account"])
+    explain: bool = True
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        return _check_url(v)
+
 
 class BatchRequest(BaseModel):
-    urls: list[str]
+    urls: list[str] = Field(..., min_length=1, max_length=config.MAX_BATCH_SIZE)
+    explain: bool = False
 
-# ── Endpoints ──────────────────────────────────────────────────────────────────
-@app.post("/score")
-def score_url(request: URLRequest):
-    return score_single_url(request.url)
+    @field_validator("urls")
+    @classmethod
+    def _urls(cls, v: list[str]) -> list[str]:
+        for u in v:
+            if len(u) > config.MAX_URL_LENGTH:
+                raise ValueError(f"url longer than {config.MAX_URL_LENGTH} characters")
+        return [_check_url(u) for u in v]
 
-@app.post("/score/batch")
-def score_batch(request: BatchRequest):
-    results = [score_single_url(url) for url in request.urls]
-    return {"results": results}
 
-@app.get("/model/status")
-def model_status():
-    rounds = training_history["round"]
-    last_round = int(rounds[-1])
-    return {
-        "stage1_f1": training_history["defender1_f1"][-1],
-        "stage2_f1": training_history["defender2_f1"][-1],
-        "stage1_evasion_rate": training_history["evasion_stage1"][-1],
-        "stage2_evasion_rate": training_history["evasion_stage2"][-1],
-        "stage1_robustness": training_history["robustness_stage1"][-1],
-        "stage2_robustness": training_history["robustness_stage2"][-1],
-        "total_rounds": last_round,
-        "device": str(device),
-    }
+class Signal(BaseModel):
+    feature: str
+    value: float
+    description: str
+    contribution: float
 
-@app.get("/model/history")
-def model_history():
-    return training_history
+
+class ScoreResponse(BaseModel):
+    url: str
+    canonical_url: str
+    verdict: str
+    malicious_probability: float
+    threshold: float
+    risk_level: str
+    subclass: str | None
+    subclass_confidence: float | None
+    subclass_probabilities: dict[str, float] | None
+    signals: list[Signal]
+
+
+class BatchResponse(BaseModel):
+    results: list[ScoreResponse]
+    malicious_count: int
+
+
+# ── routes ────────────────────────────────────────────────────────────────────
+@app.get("/health", tags=["ops"])
+def health():
+    return {"status": "ok", "uptime_s": round(time.time() - state.started, 1)}
+
+
+@app.get("/ready", tags=["ops"])
+def ready():
+    if state.detector is None:
+        return JSONResponse(status_code=503, content={"ready": False, "error": state.load_error})
+    return {"ready": True, "reputation_list_loaded": state.detector.featurizer.has_reputation}
+
+
+def _score(urls: list[str], explain: bool, det: PhishingDetector):
+    verdicts, raw, p1 = det.score(urls, explain=explain)
+    if state.monitor is not None:
+        state.monitor.observe(raw, p1)
+    return [v.to_dict() for v in verdicts]
+
+
+@app.post("/v1/score", response_model=ScoreResponse, tags=["scoring"], dependencies=[Depends(guard)])
+def score(req: URLRequest, det: PhishingDetector = Depends(detector)):
+    return _score([req.url], req.explain, det)[0]
+
+
+@app.post("/v1/score/batch", response_model=BatchResponse, tags=["scoring"], dependencies=[Depends(guard)])
+def score_batch(req: BatchRequest, det: PhishingDetector = Depends(detector)):
+    results = _score(req.urls, req.explain, det)
+    return {"results": results, "malicious_count": sum(r["verdict"] == "MALICIOUS" for r in results)}
+
+
+@app.get("/v1/model", tags=["model"], dependencies=[Depends(guard)])
+def model_info(det: PhishingDetector = Depends(detector)):
+    return det.info()
+
+
+@app.get("/v1/monitor/drift", tags=["model"], dependencies=[Depends(guard)])
+def drift(_: PhishingDetector = Depends(detector)):
+    return state.monitor.report()
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run("src.api.main:app", host=config.API_HOST, port=config.API_PORT)

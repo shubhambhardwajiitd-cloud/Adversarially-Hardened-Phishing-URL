@@ -1,0 +1,11 @@
+.git
+**/__pycache__
+**/.ipynb_checkpoints
+data/
+models/
+Notebooks/
+reports/
+tests/
+artifacts/quick/
+artifacts/baseline_*.pt
+*.out

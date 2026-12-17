@@ -14,3 +14,14 @@ data/processed/*.csv
 .env
 .venv/
 venv/
+
+# v2 pipeline outputs (rebuild with src/data/build_dataset.py)
+data/processed/*.npz
+artifacts/quick/
+*.out
+.pytest_cache/
+
+# local backups of the first (rejected) v2 run
+artifacts_v2_first_run/
+reports_v2_first_run/
+reports/train.log

@@ -13,6 +13,7 @@ import csv
 import io
 import json
 import logging
+import os
 import sys
 import time
 from pathlib import Path
@@ -38,7 +39,11 @@ def _fetch_openphish() -> list[str]:
         r.raise_for_status()
         urls = [line.strip() for line in r.text.splitlines()
                 if line.strip().startswith("http")]
-        log.info("OpenPhish: %d URLs", len(urls))
+        # snapshot for the live evaluation set (src/data/build_dataset.py)
+        live = config.DATA_RAW / "live" / "openphish.txt"
+        live.parent.mkdir(parents=True, exist_ok=True)
+        live.write_text("\n".join(urls), encoding="utf-8")
+        log.info("OpenPhish: %d URLs (snapshot saved to %s)", len(urls), live)
         return urls
     except Exception as e:
         log.warning("OpenPhish failed: %s", e)
@@ -95,9 +100,15 @@ def _fetch_urlhaus() -> list[str]:
     Single bulk CSV download — online URLs only endpoint.
     Columns: id, dateadded, url, url_status, threat, tags, urlhaus_link, reporter
     """
+    # Since Oct 2026 abuse.ch exports need a free Auth-Key (https://auth.abuse.ch/).
+    key = os.getenv("URLHAUS_AUTH_KEY")
+    if not key:
+        log.warning("URLhaus skipped: set URLHAUS_AUTH_KEY (free at https://auth.abuse.ch/)")
+        return []
     try:
         log.info("Fetching URLhaus feed …")
-        r = requests.get("https://urlhaus.abuse.ch/downloads/csv_online/", timeout=60)
+        r = requests.get("https://urlhaus.abuse.ch/downloads/csv_online/", timeout=60,
+                         headers={"Auth-Key": key})
         r.raise_for_status()
 
         urls = []

@@ -1,0 +1,424 @@
+{
+  "dataset": {
+    "s1_train": 267327,
+    "s2_train": 133961,
+    "s1_val": 61628,
+    "s2_val": 27459,
+    "s1_test": 56967,
+    "s2_test": 31541
+  },
+  "baseline": {
+    "stage1": {
+      "accuracy": 0.9035933084066213,
+      "macro_f1": 0.9028245111155713,
+      "precision_malicious": 0.9271308169087987,
+      "recall_malicious": 0.8963254177102818,
+      "false_positive_rate": 0.08739085974986234,
+      "roc_auc": 0.9715326858360549,
+      "threshold": 0.62,
+      "confusion": [
+        [
+          23204,
+          2222
+        ],
+        [
+          3270,
+          28271
+        ]
+      ]
+    },
+    "stage2": {
+      "accuracy": 0.9334834025554041,
+      "macro_f1": 0.9257266929472175,
+      "per_class_f1": [
+        0.9188632129692021,
+        0.9641014050551852,
+        0.8942154608172652
+      ],
+      "confusion": [
+        [
+          11591,
+          343,
+          38
+        ],
+        [
+          559,
+          12797,
+          16
+        ],
+        [
+          1107,
+          35,
+          5055
+        ]
+      ]
+    },
+    "pipeline": {
+      "macro_f1_4class": 0.8752654088764769,
+      "accuracy_4class": 0.8789123527656363,
+      "confusion_4class": [
+        [
+          23204,
+          1921,
+          279,
+          22
+        ],
+        [
+          2151,
+          9506,
+          282,
+          33
+        ],
+        [
+          668,
+          373,
+          12316,
+          15
+        ],
+        [
+          451,
+          681,
+          22,
+          5043
+        ]
+      ]
+    },
+    "stage1_string_attack": {
+      "n": 2694,
+      "evasion": 0.8028953229398663,
+      "evasion_by_budget": [
+        0.0,
+        0.23608017817371937,
+        0.4038604305864885,
+        0.5560504825538233,
+        0.664068299925761,
+        0.7538975501113586,
+        0.8028953229398663
+      ],
+      "evasion_by_class": {
+        "phishing": 0.9853479853479854,
+        "defacement": 0.8792016806722689,
+        "malware": 0.562296858071506
+      },
+      "winning_edits": {
+        "add_subdomain": 879,
+        "remove_subdomain": 219,
+        "swap_tld": 235,
+        "clean_domain_name": 1,
+        "append_segment": 2197,
+        "add_query_param": 3899,
+        "drop_query": 568,
+        "rename_sensitive": 2,
+        "drop_directory": 285,
+        "percent_encode_char": 0,
+        "rename_payload": 413
+      }
+    },
+    "stage2_string_attack": {
+      "n": 2733,
+      "evasion": 0.8551042810098792,
+      "evasion_by_budget": [
+        0.0,
+        0.1942919868276619,
+        0.3790706183680937,
+        0.6172703988291255,
+        0.752286864251738,
+        0.8305890962312477,
+        0.8551042810098792
+      ],
+      "evasion_by_class": {
+        "phishing": 0.8568464730290456,
+        "defacement": 0.7881002087682673,
+        "malware": 0.9321824907521579
+      },
+      "winning_edits": {
+        "add_subdomain": 1225,
+        "remove_subdomain": 63,
+        "swap_tld": 844,
+        "clean_domain_name": 3,
+        "append_segment": 2259,
+        "add_query_param": 2297,
+        "drop_query": 530,
+        "rename_sensitive": 11,
+        "drop_directory": 478,
+        "percent_encode_char": 0,
+        "rename_payload": 497
+      }
+    },
+    "benign_edited_fpr": 0.1842,
+    "benign_clean_fpr_same_sample": 0.081,
+    "live": {
+      "n_malicious": 300,
+      "n_benign": 300,
+      "detection_rate": 0.6266666666666667,
+      "false_positive_rate": 0.0,
+      "macro_f1": 0.8065942162460857,
+      "roc_auc": 0.9994
+    },
+    "stage1_feature_pgd_robust_acc": {
+      "0.1": 0.8790146112442017,
+      "0.25": 0.836625337600708,
+      "0.5": 0.683966875076294
+    },
+    "stage2_feature_pgd_robust_acc": {
+      "0.1": 0.9272692799568176,
+      "0.25": 0.9138264656066895,
+      "0.5": 0.5614280104637146
+    }
+  },
+  "hardened": {
+    "stage1": {
+      "accuracy": 0.8943423385468781,
+      "macro_f1": 0.8933562113812985,
+      "precision_malicious": 0.9129238933471395,
+      "recall_malicious": 0.8944865413271614,
+      "false_positive_rate": 0.10583654526862267,
+      "roc_auc": 0.9616371249687949,
+      "threshold": 0.38999999999999996,
+      "confusion": [
+        [
+          22735,
+          2691
+        ],
+        [
+          3328,
+          28213
+        ]
+      ]
+    },
+    "stage2": {
+      "accuracy": 0.9219745727782885,
+      "macro_f1": 0.9161751195986634,
+      "per_class_f1": [
+        0.90626694554187,
+        0.951116941240017,
+        0.8911414720141031
+      ],
+      "confusion": [
+        [
+          11699,
+          198,
+          75
+        ],
+        [
+          1028,
+          12326,
+          18
+        ],
+        [
+          1119,
+          23,
+          5055
+        ]
+      ]
+    },
+    "pipeline": {
+      "macro_f1_4class": 0.8569860900839915,
+      "accuracy_4class": 0.8590938613583302,
+      "confusion_4class": [
+        [
+          22735,
+          2439,
+          180,
+          72
+        ],
+        [
+          2211,
+          9538,
+          165,
+          58
+        ],
+        [
+          927,
+          805,
+          11623,
+          17
+        ],
+        [
+          190,
+          945,
+          18,
+          5044
+        ]
+      ]
+    },
+    "stage1_string_attack": {
+      "n": 2705,
+      "evasion": 0.233271719038817,
+      "evasion_by_budget": [
+        0.0,
+        0.09057301293900184,
+        0.16155268022181146,
+        0.20147874306839186,
+        0.22513863216266175,
+        0.23179297597042514,
+        0.233271719038817
+      ],
+      "evasion_by_class": {
+        "phishing": 0.5515527950310559,
+        "defacement": 0.11670235546038545,
+        "malware": 0.08074534161490683
+      },
+      "winning_edits": {
+        "add_subdomain": 327,
+        "remove_subdomain": 556,
+        "swap_tld": 759,
+        "clean_domain_name": 6,
+        "append_segment": 1373,
+        "add_query_param": 2337,
+        "drop_query": 663,
+        "rename_sensitive": 4,
+        "drop_directory": 1351,
+        "percent_encode_char": 0,
+        "rename_payload": 504
+      }
+    },
+    "stage2_string_attack": {
+      "n": 2699,
+      "evasion": 0.4475731752500926,
+      "evasion_by_budget": [
+        0.0,
+        0.06150426083734717,
+        0.15376065209336792,
+        0.27825120414968507,
+        0.36754353464246015,
+        0.42534271952575026,
+        0.4475731752500926
+      ],
+      "evasion_by_class": {
+        "phishing": 0.4053497942386831,
+        "defacement": 0.5239130434782608,
+        "malware": 0.4114002478314746
+      },
+      "winning_edits": {
+        "add_subdomain": 3029,
+        "remove_subdomain": 140,
+        "swap_tld": 1143,
+        "clean_domain_name": 25,
+        "append_segment": 2574,
+        "add_query_param": 1411,
+        "drop_query": 555,
+        "rename_sensitive": 7,
+        "drop_directory": 873,
+        "percent_encode_char": 0,
+        "rename_payload": 472
+      }
+    },
+    "benign_edited_fpr": 0.1796,
+    "benign_clean_fpr_same_sample": 0.1068,
+    "live": {
+      "n_malicious": 300,
+      "n_benign": 300,
+      "detection_rate": 0.6133333333333333,
+      "false_positive_rate": 0.0,
+      "macro_f1": 0.7991597026640196,
+      "roc_auc": 0.9110777777777778
+    },
+    "stage1_feature_pgd_robust_acc": {
+      "0.1": 0.8940743803977966,
+      "0.25": 0.8936622142791748,
+      "0.5": 0.8917599320411682
+    },
+    "stage2_feature_pgd_robust_acc": {
+      "0.1": 0.9218477606773376,
+      "0.25": 0.9215941429138184,
+      "0.5": 0.9193747639656067
+    }
+  },
+  "selected_rounds": {
+    "stage1": 10,
+    "stage2": 9
+  },
+  "thresholds": {
+    "baseline": 0.62,
+    "hardened": 0.38999999999999996
+  },
+  "attacker_policy_learned": {
+    "stage1": {
+      "0": {
+        "add_subdomain": 0.263,
+        "remove_subdomain": 0.251,
+        "swap_tld": 0.316,
+        "clean_domain_name": 0.281,
+        "append_segment": 0.245,
+        "add_query_param": 0.257,
+        "drop_query": 0.173,
+        "rename_sensitive": 0.11,
+        "drop_directory": 0.34,
+        "percent_encode_char": 0.067,
+        "rename_payload": 0.066
+      },
+      "1": {
+        "append_segment": 0.226,
+        "add_query_param": 0.231,
+        "drop_query": 0.234,
+        "rename_sensitive": 0.058,
+        "drop_directory": 0.24,
+        "percent_encode_char": 0.058,
+        "rename_payload": 0.056
+      },
+      "2": {
+        "add_subdomain": 0.312,
+        "remove_subdomain": 0.211,
+        "swap_tld": 0.298,
+        "clean_domain_name": 0.098,
+        "append_segment": 0.39,
+        "add_query_param": 0.29,
+        "drop_query": 0.125,
+        "rename_sensitive": 0.092,
+        "drop_directory": 0.305,
+        "percent_encode_char": 0.076,
+        "rename_payload": 0.252
+      }
+    },
+    "stage2": {
+      "0": {
+        "add_subdomain": 0.306,
+        "remove_subdomain": 0.279,
+        "swap_tld": 0.274,
+        "clean_domain_name": 0.257,
+        "append_segment": 0.285,
+        "add_query_param": 0.33,
+        "drop_query": 0.187,
+        "rename_sensitive": 0.138,
+        "drop_directory": 0.363,
+        "percent_encode_char": 0.077,
+        "rename_payload": 0.076
+      },
+      "1": {
+        "append_segment": 0.309,
+        "add_query_param": 0.269,
+        "drop_query": 0.29,
+        "rename_sensitive": 0.065,
+        "drop_directory": 0.289,
+        "percent_encode_char": 0.066,
+        "rename_payload": 0.064
+      },
+      "2": {
+        "add_subdomain": 0.252,
+        "remove_subdomain": 0.118,
+        "swap_tld": 0.319,
+        "clean_domain_name": 0.083,
+        "append_segment": 0.346,
+        "add_query_param": 0.334,
+        "drop_query": 0.228,
+        "rename_sensitive": 0.092,
+        "drop_directory": 0.309,
+        "percent_encode_char": 0.085,
+        "rename_payload": 0.325
+      }
+    }
+  },
+  "baseline_training": {
+    "stage1": {
+      "best_epoch": 9,
+      "best_val_macro_f1": 0.9106993054293491
+    },
+    "stage2": {
+      "best_epoch": 7,
+      "best_val_macro_f1": 0.9660125095782662
+    }
+  },
+  "runtime_minutes": 71.5,
+  "quick": false
+}

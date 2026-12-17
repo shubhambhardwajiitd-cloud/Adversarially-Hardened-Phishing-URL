@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Large datasets (over GitHub's limits; regenerate with src/data scripts)
+data/raw/
+data/processed/*.npy
+data/processed/*.csv
+
+# Env
+.env
+.venv/
+venv/
